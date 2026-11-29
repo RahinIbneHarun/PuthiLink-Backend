@@ -25,9 +25,13 @@ export class AuthController {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
       sameSite: 'lax',
-      maxAge: 60 * 60 * 1000, // 1 hour in milliseconds
+      maxAge: 60 * 60 * 1000,
+      path: '/',
     });
-    return result;
+    return {
+      message: 'Login successful',
+      status: true,
+    };
   }
 
    // Logout
