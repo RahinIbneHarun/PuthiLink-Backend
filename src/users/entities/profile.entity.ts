@@ -54,4 +54,11 @@ export class Profile {
   @OneToOne(() => User, (user) => user.profile)
   @JoinColumn({ name: 'userId' })
   user: User;
+
+  @Column({
+    type: 'varchar',
+    length: 100,
+    nullable: true,
+  })
+  field: string | null;
 }

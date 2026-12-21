@@ -7,6 +7,13 @@ import { Profile } from './entities/profile.entity';
 import { UpdateProfileDto } from './dtos/update-profile.dto';
 import { UserStatus } from './enums/user-status.enum';
 import { ActivityLogsService } from 'src/activity-logs/activity-logs.service';
+import { Post } from 'src/posts/entities/post.entity';
+import { Follow } from 'src/follows/entities/follow.entity';
+import { Reaction } from 'src/reactions/entities/reaction.entity';
+import { LearningRequest } from 'src/learning-request/entities/learning-request.entity';
+import { ActivityLog } from 'src/activity-logs/entities/activity-log.entity';
+import { ReactionType } from 'src/reactions/enums/reaction-type.enum';
+import { Comment } from 'src/comments/entities/comment.entity';
 
 @Injectable()
 export class UsersService {
@@ -47,9 +54,14 @@ export class UsersService {
     }
 
     async getMe(id: string) {
-        const user = await this.userRepository.findOne({
-            where: { id },
-            select: {
+    const user = await this.userRepository.findOne({
+        where: { id },
+
+        relations: {
+            profile: true,
+        },
+
+        select: {
             id: true,
             email: true,
             firstName: true,
@@ -59,41 +71,53 @@ export class UsersService {
             emailVerifiedAt: true,
             createdAt: true,
             updatedAt: true,
-            },
-        });
 
-        if (!user) {
-            throw new NotFoundException('User not found');
-        }
-
-        return {
-            message: 'User profile fetched successfully',
-            data: user,
-        };
-    }
-    
-    async getById(id: string) {
-        const user = await this.userRepository.findOne({
-            where: { id },
-            relations: {
-            profile: true,
-            },
-            select: {
-            id: true,
-            firstName: true,
-            lastName: true,
-            role: true,
-            createdAt: true,
             profile: {
+                userId: true,
                 avatarUrl: true,
                 coverUrl: true,
                 bio: true,
+                field: true,
                 timezone: true,
                 birthday: true,
                 sex: true,
                 homeLocation: true,
                 currentLocation: true,
             },
+        },
+    });
+
+    if (!user) {
+        throw new NotFoundException('User not found');
+    }
+
+    return {
+        message: 'User profile fetched successfully',
+        data: user,
+    };
+    }
+        
+    async getById(id: string) {
+
+        const user = await this.userRepository.findOne({
+            where: { id },
+
+            relations: {
+                profile: true,
+            },
+
+            select: {
+                id: true,
+                firstName: true,
+                lastName: true,
+                role: true,
+                createdAt: true,
+
+                profile: {
+                    avatarUrl: true,
+                    coverUrl: true,
+                    bio: true,
+                },
             },
         });
 
@@ -108,13 +132,16 @@ export class UsersService {
     }
 
     async updateProfile(id: string, dto: UpdateProfileDto) {
-        return this.userRepository.manager.transaction(
-            async (manager) => {
+
+    await this.userRepository.manager.transaction(
+        async (manager) => {
+
             const userRepo = manager.getRepository(User);
+
             const profileRepo = manager.getRepository(Profile);
 
             const user = await userRepo.findOne({
-                where: { id: id },
+                where: { id },
                 relations: { profile: true },
             });
 
@@ -123,6 +150,7 @@ export class UsersService {
             }
 
             // Update User entity
+
             if (dto.firstName !== undefined) {
                 user.firstName = dto.firstName;
             }
@@ -134,10 +162,13 @@ export class UsersService {
             await userRepo.save(user);
 
             // Update Profile entity
+
             let profile = user.profile;
 
             if (!profile) {
-                profile = profileRepo.create({ user });
+                profile = profileRepo.create({
+                    userId: id,
+                });
             }
 
             const {
@@ -146,33 +177,36 @@ export class UsersService {
                 ...profileData
             } = dto;
 
-            Object.assign(profile, profileData);
+            // Ignore properties that were not provided
+            Object.assign(
+                profile,
+                Object.fromEntries(
+                    Object.entries(profileData).filter(
+                        ([key, value]) => value !== undefined
+                    )
+                )
+            );
 
             await profileRepo.save(profile);
+        },
+    );
 
-            const { passwordHash, ...safeUser } = user;
+    await this.activityLogsService.createSafely({
+        userId: id,
+        action: 'PROFILE_UPDATED',
+        entityType: 'User',
+        entityId: id,
+        details: {
+            updatedFields: Object.keys(dto),
+        },
+    });
 
+    const { data } = await this.getMe(id);
 
-            await this.activityLogsService.createSafely({
-            userId: user.id,
-            action: 'PROFILE_UPDATED',
-            entityType: 'User',
-            entityId: user.id,
-            details: {
-                updatedFields: Object.keys(dto),
-            },
-            });
-
-
-            return {
-                message: 'Profile updated successfully',
-                data: {
-                ...safeUser,
-                profile,
-                },
-            };
-            },
-        );
+    return {
+        message: 'Profile updated successfully',
+        data,
+    };
     }
 
     async deactivateUser(userId: string) {
@@ -227,7 +261,283 @@ export class UsersService {
             status: updatedUser.status,
             },
         };
-}
+    }
+
+
+    async getProfileDashboard(userId: string) {
+
+    const manager = this.userRepository.manager;
+
+    const postRepo = manager.getRepository(Post);
+
+    const followRepo = manager.getRepository(Follow);
+
+    const reactionRepo = manager.getRepository(Reaction);
+
+    const requestRepo = manager.getRepository(LearningRequest);
+
+    const [
+        totalPosts,
+        totalLikes,
+        totalFollowers,
+        totalRequests,
+        weeklyActivity,
+    ] = await Promise.all([
+
+        // Total posts created by the user
+
+        postRepo.count({
+            where: {
+                user: { id: userId },
+            },
+        }),
+
+        // Total likes received on user's posts
+
+        reactionRepo
+            .createQueryBuilder('reaction')
+            .innerJoin('reaction.post', 'post')
+            .innerJoin('post.user', 'owner')
+            .where('owner.id = :userId', { userId })
+            .andWhere('reaction.type = :type', {
+                type: ReactionType.LIKE,
+            })
+            .getCount(),
+
+        // Total followers
+
+        followRepo.count({
+            where: {
+                following: { id: userId },
+            },
+        }),
+
+        // Learning requests created by the user
+
+        requestRepo.count({
+            where: {
+                user: { id: userId },
+            },
+        }),
+
+        // Weekly activities
+
+        this.getWeeklyActivity(userId),
+    ]);
+
+    return {
+        message: 'Profile dashboard fetched successfully',
+        data: {
+            statistics: {
+                totalPosts,
+                totalLikes,
+                totalFollowers,
+                totalRequests,
+            },
+            weeklyActivity,
+        },
+    };
+    }
+
+
+    async getMyPosts(
+    userId: string,
+    page: number = 1,
+    limit: number = 10,
+    topic?: string,
+    ) {
+
+        if (
+            !Number.isSafeInteger(page) ||
+            !Number.isSafeInteger(limit) ||
+            page < 1 ||
+            limit < 1 ||
+            limit > 100
+        ) {
+            throw new BadRequestException(
+                'Invalid pagination parameters',
+            );
+        }
+
+        const postRepo =
+            this.userRepository.manager.getRepository(Post);
+
+        // Get all available topics
+
+        const topics = await postRepo
+            .createQueryBuilder('post')
+            .select('DISTINCT post.topic', 'topic')
+            .where('post.userId = :userId', { userId })
+            .orderBy('post.topic', 'ASC')
+            .getRawMany<{ topic: string }>();
+
+        // Create the main post query
+
+        const query = postRepo
+            .createQueryBuilder('post')
+            .where('post.userId = :userId', { userId });
+
+        // Apply topic filter
+
+        if (topic && topic.trim()) {
+            query.andWhere(
+                'post.topic = :topic',
+                { topic: topic.trim() },
+            );
+        }
+
+        // Count total filtered posts
+
+        const total = await query.clone().getCount();
+
+        // Retrieve posts with likes and comments
+
+        const posts = await query
+            .select('post.id', 'id')
+            .addSelect('post.title', 'title')
+            .addSelect('post.topic', 'topic')
+            .addSelect('post.createdAt', 'createdAt')
+
+            // Count likes
+
+            .addSelect(
+                subQuery => {
+                    return subQuery
+                        .select('COUNT(*)')
+                        .from(Reaction, 'reaction')
+                        .where('reaction.postId = post.id')
+                        .andWhere(
+                            'reaction.type = :likeType',
+                        );
+                },
+                'likeCount',
+            )
+
+            // Count comments
+
+            .addSelect(
+                subQuery => {
+                    return subQuery
+                        .select('COUNT(*)')
+                        .from(Comment, 'comment')
+                        .where('comment.postId = post.id');
+                },
+                'commentCount',
+            )
+
+            .setParameter('likeType', ReactionType.LIKE)
+
+            .orderBy('post.createdAt', 'DESC')
+            .addOrderBy('post.id', 'DESC')
+
+            .offset((page - 1) * limit)
+            .limit(limit)
+
+            .getRawMany();
+
+        return {
+            message: 'User posts fetched successfully',
+
+            topics: topics.map(item => item.topic),
+
+            data: posts.map(post => ({
+                id: post.id,
+                title: post.title,
+                topic: post.topic,
+                createdAt: post.createdAt,
+                likeCount: Number(post.likeCount),
+                commentCount: Number(post.commentCount),
+            })),
+
+            pagination: {
+                page,
+                limit,
+                total,
+                totalPages: Math.ceil(total / limit),
+            },
+        };
+    }
+
+
+
+
+
+    private async getWeeklyActivity(userId: string) {
+
+    const activityRepo =
+        this.userRepository.manager.getRepository(ActivityLog);
+
+    const now = new Date();
+
+    // Find the start of the current week (Monday)
+
+    const start = new Date(now);
+
+    start.setUTCHours(0, 0, 0, 0);
+
+    const offset = (start.getUTCDay() + 6) % 7;
+
+    start.setUTCDate(
+        start.getUTCDate() - offset
+    );
+
+    // Start of next Monday
+
+    const end = new Date(start);
+
+    end.setUTCDate(end.getUTCDate() + 7);
+
+    // Group activities by date in PostgreSQL
+
+    const dateExpression = "TO_CHAR(activity.createdAt AT TIME ZONE 'UTC', 'YYYY-MM-DD')";
+
+    const activities = await activityRepo
+        .createQueryBuilder('activity')
+        .innerJoin('activity.user', 'actor')
+        .select(dateExpression, 'date')
+        .addSelect('COUNT(*)', 'count')
+        .where('actor.id = :userId', { userId })
+        .andWhere(
+            'activity.createdAt >= :start',
+            { start },
+        )
+        .andWhere(
+            'activity.createdAt < :end',
+            { end },
+        )
+        .groupBy(dateExpression)
+        .getRawMany<{
+            date: string;
+            count: string;
+        }>();
+
+    const days = [
+        'Mon', 'Tue', 'Wed', 'Thu',
+        'Fri', 'Sat', 'Sun',
+    ];
+
+    return days.map((day, index) => {
+
+        const date = new Date(start);
+
+        date.setUTCDate(
+            date.getUTCDate() + index
+        );
+
+        const dateString =
+            date.toISOString().split('T')[0];
+
+        const activity = activities.find(
+            item => item.date === dateString
+        );
+
+        return {
+            day,
+            date: dateString,
+            count: Number(activity?.count ?? 0),
+        };
+    });
+    }
 
     
 }

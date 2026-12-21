@@ -11,6 +11,7 @@ import {
 
 import { User } from '../../users/entities/user.entity';
 import { Post } from '../../posts/entities/post.entity';
+import { ReactionType } from '../enums/reaction-type.enum';
 
 @Entity({ name: 'reactions' })
 @Unique(['postId', 'userId'])
@@ -25,7 +26,7 @@ export class Reaction {
   userId: string;
 
   @Column({ type: 'varchar', length: 20 })
-  type: string;
+  type: ReactionType;
 
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;
