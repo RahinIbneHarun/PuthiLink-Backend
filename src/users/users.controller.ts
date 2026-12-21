@@ -41,7 +41,7 @@ export class UsersController {
   }
 
   @Patch(':id/status')
-  // @Roles(UserRole.SUPER_ADMIN)
+  @Roles(UserRole.SUPER_ADMIN)
   updateUserStatus(
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body() updateUserStatusDto: UpdateUserStatusDto,
@@ -53,7 +53,7 @@ export class UsersController {
   }
 
   @Get(':id')
-  //@Roles(UserRole.CONSUMER)
+  @Roles(UserRole.CONSUMER)
   getById(@Param('id', new ParseUUIDPipe()) id: string){
     return this.usersService.getById(id);
   }
