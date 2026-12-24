@@ -10,6 +10,8 @@ import {
   Query,
   Req,
   UseGuards,
+  Header,
+  StreamableFile,
 } from '@nestjs/common';
 
 import { UpdatePostMediaDto } from './dtos/update-post-media.dto';
@@ -90,6 +92,37 @@ export class PostMediaController {
       req.user.id,
       req.user.role,
     );
+  }
+
+  @Get('post/:postId')
+  getMediaByPostId(
+    @Param('postId', ParseUUIDPipe) postId: string,
+    @Req() req: any,
+  ) {
+    return this.postMediaService.getMediaByPostId(
+      postId,
+      req.user.id,
+      req.user.role,
+    );
+  }
+
+
+  @Get(':id/file')
+  @Header('Cache-Control', 'private, no-store')
+  @Header('X-Content-Type-Options', 'nosniff')
+  async getImageFile(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: any,
+  ) {
+    const stream = await this.postMediaService.getImageFile(
+      id,
+      req.user.id,
+      req.user.role,
+    );
+
+    return new StreamableFile(stream, {
+      type: 'image/webp',
+    });
   }
 
 

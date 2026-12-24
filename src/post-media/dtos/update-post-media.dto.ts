@@ -8,19 +8,6 @@ import {
 } from 'class-validator';
 
 export class UpdatePostMediaDto {
-  @IsOptional()
-  @IsString()
-  @MaxLength(20)
-  mediaType?: string;
-
-  @IsOptional()
-  @IsUrl()
-  fileUrl?: string;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(255)
-  fileName?: string;
 
   @IsOptional()
   @IsInt()

@@ -5,6 +5,7 @@ import {
   Param,
   ParseUUIDPipe,
   Query,
+  Req,
   UseGuards,
 } from '@nestjs/common';
 
@@ -22,11 +23,13 @@ export class UserFollowsController {
   @Get(':id/followers')
   getFollowers(
     @Param('id', new ParseUUIDPipe()) id: string,
+    @Req() req: any,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
   ) {
     return this.followsService.getFollowers(
       id,
+      req.user.id,
       Number(page) || 1,
       Number(limit) || 10,
     );
@@ -36,11 +39,13 @@ export class UserFollowsController {
   @Get(':id/following')
   getFollowing(
     @Param('id', new ParseUUIDPipe()) id: string,
+    @Req() req: any,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
   ) {
     return this.followsService.getFollowing(
       id,
+      req.user.id,
       Number(page) || 1,
       Number(limit) || 10,
     );

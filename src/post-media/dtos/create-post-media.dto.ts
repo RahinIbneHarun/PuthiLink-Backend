@@ -27,6 +27,10 @@ export class CreatePostMediaDto {
   @MaxLength(255)
   fileName: string;
 
+  @IsString()
+  @IsNotEmpty()
+  blobName: string;
+
   @IsOptional()
   @IsInt()
   @Min(0)

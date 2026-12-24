@@ -5,9 +5,10 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { PostMedia } from './entities/post-media.entity';
 import { Post } from 'src/posts/entities/post.entity';
 import { ActivityLogsModule } from 'src/activity-logs/activity-logs.module';
+import { StorageModule } from 'src/storage/storage.module';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([PostMedia, Post]), ActivityLogsModule],
+  imports: [TypeOrmModule.forFeature([PostMedia, Post]), ActivityLogsModule, StorageModule],
   controllers: [PostMediaController],
   providers: [PostMediaService],
 })

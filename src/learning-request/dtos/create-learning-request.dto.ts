@@ -1,8 +1,10 @@
 
 import {
+  IsBoolean,
   IsNotEmpty,
   IsString,
   MaxLength,
+  ValidateIf,
 } from 'class-validator';
 
 export class CreateLearningRequestDto {
@@ -24,4 +26,8 @@ export class CreateLearningRequestDto {
   @IsString()
   @IsNotEmpty()
   description: string;
+
+  @ValidateIf((_, value) => value !== undefined)
+  @IsBoolean()
+  isPublic?: boolean;
 }

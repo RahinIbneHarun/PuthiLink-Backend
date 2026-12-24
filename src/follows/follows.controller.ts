@@ -16,6 +16,7 @@ import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
 import { RolesGuard } from 'src/auth/guards/roles.guard';
 import { Roles } from 'src/auth/decorators/roles.decorator';
 import { UserRole } from '../users/enums/user-role.enum';
+import { SearchPeopleDto } from './dtos/search-people.dto';
 
 @Controller('follows')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -71,6 +72,30 @@ export class FollowsController {
     return this.followsService.unfollowUser(
       req.user.id,
       userId,
+    );
+  }
+
+  @Get(':userId/status')
+    getFollowStatus(
+      @Param('userId', new ParseUUIDPipe())
+      userId: string,
+
+      @Req() req: any,
+    ) {
+      return this.followsService.getFollowStatus(
+        req.user.id,
+        userId,
+      );
+  }
+
+  @Get('people')
+  searchPeople(
+    @Req() req: any,
+    @Query() dto: SearchPeopleDto,
+  ) {
+    return this.followsService.searchPeople(
+      req.user.id,
+      dto,
     );
   }
 }

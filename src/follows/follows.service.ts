@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 
 import { Follow } from './entities/follow.entity';
 import { User } from '../users/entities/user.entity';
@@ -15,6 +15,9 @@ import { User } from '../users/entities/user.entity';
 import { UserRole } from '../users/enums/user-role.enum';
 import { UserStatus } from '../users/enums/user-status.enum';
 import { ActivityLogsService } from 'src/activity-logs/activity-logs.service';
+import { SearchPeopleDto } from './dtos/search-people.dto';
+import { NotificationsService } from 'src/notifications/notifications.service';
+import { NotificationType } from 'src/notifications/enums/notification-type.enum';
 
 @Injectable()
 export class FollowsService {
@@ -26,6 +29,7 @@ export class FollowsService {
     private readonly userRepository: Repository<User>,
 
     private readonly activityLogsService: ActivityLogsService,
+    private readonly notificationsService: NotificationsService,
   ) {}
 
 
@@ -40,10 +44,10 @@ export class FollowsService {
       );
     }
 
-    // Check target user
-    const targetUser = await this.userRepository.findOne({
-      where: { id: followingId },
-    });
+    const targetUser =
+      await this.userRepository.findOneBy({
+        id: followingId,
+      });
 
     if (!targetUser) {
       throw new NotFoundException('User not found');
@@ -55,13 +59,11 @@ export class FollowsService {
       );
     }
 
-    // Check duplicate relationship, mane already follow kina 
-    const existingFollow = await this.followRepository.findOne({
-      where: {
+    const existingFollow =
+      await this.followRepository.findOneBy({
         followerId,
         followingId,
-      },
-    });
+      });
 
     if (existingFollow) {
       throw new ConflictException(
@@ -74,27 +76,17 @@ export class FollowsService {
       followingId,
     });
 
-
-    await this.activityLogsService.createSafely({
-      userId: followerId,
-      action: 'USER_FOLLOWED',
-      entityType: 'Follow',
-      entityId: follow.id,
-      details: {
-        followingId: follow.followingId,
-      },
-    });
-
+    let savedFollow: Follow;
 
     try {
-      const savedFollow = await this.followRepository.save(follow);
+      savedFollow = await this.followRepository.save(follow);
 
-      return {
-        message: 'User followed successfully',
-        data: savedFollow,
-      };
-    } catch (error:any) {
-      // PostgreSQL unique constraint violation
+        await this.notificationsService.createSafely({
+          recipientId: followingId,
+          actorId: followerId,
+          type: NotificationType.FOLLOW,
+        });
+    } catch (error: any) {
       if (error.code === '23505') {
         throw new ConflictException(
           'You are already following this user',
@@ -103,13 +95,37 @@ export class FollowsService {
 
       throw error;
     }
+
+    await this.activityLogsService.createSafely({
+      userId: followerId,
+      action: 'USER_FOLLOWED',
+      entityType: 'Follow',
+      entityId: savedFollow.id,
+
+      details: {
+        followingId,
+      },
+    });
+
+    return {
+      message: 'User followed successfully',
+      data: {
+        ...savedFollow,
+        isFollowing: true,
+      },
+    };
   }
 
 
 
   async getAllFollows(page = 1, limit = 10) {
-    page = Math.max(1, page);
-    limit = Math.min(50, Math.max(1, limit));
+    page = Number.isSafeInteger(page)
+      ? Math.min(1000000, Math.max(1, page))
+      : 1;
+
+    limit = Number.isSafeInteger(limit)
+      ? Math.min(50, Math.max(1, limit))
+      : 10;
 
     const [follows, total] =
       await this.followRepository.findAndCount({
@@ -139,6 +155,7 @@ export class FollowsService {
         take: limit,
         order: {
           createdAt: 'DESC',
+          id: 'DESC',
         },
       });
 
@@ -217,12 +234,11 @@ export class FollowsService {
     followerId: string,
     followingId: string,
   ) {
-    const follow = await this.followRepository.findOne({
-      where: {
+    const follow =
+      await this.followRepository.findOneBy({
         followerId,
         followingId,
-      },
-    });
+      });
 
     if (!follow) {
       throw new NotFoundException(
@@ -230,29 +246,44 @@ export class FollowsService {
       );
     }
 
-    await this.followRepository.remove(follow);
+    const followId = follow.id;
 
+    const result =
+      await this.followRepository.delete({
+        followerId,
+        followingId,
+      });
+
+    if (result.affected === 0) {
+      throw new NotFoundException(
+        'Follow relationship not found',
+      );
+    }
 
     await this.activityLogsService.createSafely({
       userId: followerId,
       action: 'USER_UNFOLLOWED',
       entityType: 'Follow',
-      entityId: follow.id,
+      entityId: followId,
+
       details: {
-        followingId: follow.followingId,
+        followingId,
       },
     });
 
-
     return {
       message: 'User unfollowed successfully',
+      data: {
+        followingId,
+        isFollowing: false,
+      },
     };
   }
 
 
-
   async getFollowers(
     userId: string,
+    currentUserId: string,
     page = 1,
     limit = 10,
   ) {
@@ -264,13 +295,21 @@ export class FollowsService {
       throw new NotFoundException('User not found');
     }
 
-    page = Math.max(1, page);
-    limit = Math.min(50, Math.max(1, limit));
+    page = Number.isSafeInteger(page)
+      ? Math.min(1000000, Math.max(1, page))
+      : 1;
+
+    limit = Number.isSafeInteger(limit)
+      ? Math.min(50, Math.max(1, limit))
+      : 10;
 
     const [follows, total] =
       await this.followRepository.findAndCount({
         where: {
           followingId: userId,
+          follower: {
+            status: UserStatus.ACTIVE,
+          },
         },
         relations: {
           follower: {
@@ -286,6 +325,7 @@ export class FollowsService {
             lastName: true,
             role: true,
             profile: {
+              userId: true,
               avatarUrl: true,
               bio: true,
             },
@@ -295,14 +335,26 @@ export class FollowsService {
         take: limit,
         order: {
           createdAt: 'DESC',
+          id: 'DESC',
         },
       });
+
+      const followingIds =
+      await this.getFollowingIds(
+        currentUserId,
+        follows.map((follow) => follow.follower.id),
+      );
 
     return {
       message: 'Followers fetched successfully',
       data: follows.map((follow) => ({
         followedAt: follow.createdAt,
         user: follow.follower,
+        isFollowing: followingIds.has(
+          follow.follower.id,
+        ),
+        isOwner:
+          currentUserId === follow.follower.id,
       })),
       pagination: {
         total,
@@ -313,10 +365,9 @@ export class FollowsService {
     };
   }
 
-
-
   async getFollowing(
     userId: string,
+    currentUserId: string,
     page = 1,
     limit = 10,
   ) {
@@ -328,13 +379,21 @@ export class FollowsService {
       throw new NotFoundException('User not found');
     }
 
-    page = Math.max(1, page);
-    limit = Math.min(50, Math.max(1, limit));
+    page = Number.isSafeInteger(page)
+      ? Math.min(1000000, Math.max(1, page))
+      : 1;
+
+    limit = Number.isSafeInteger(limit)
+      ? Math.min(50, Math.max(1, limit))
+      : 10;
 
     const [follows, total] =
       await this.followRepository.findAndCount({
         where: {
           followerId: userId,
+          following: {
+            status: UserStatus.ACTIVE,
+          },
         },
         relations: {
           following: {
@@ -359,14 +418,25 @@ export class FollowsService {
         take: limit,
         order: {
           createdAt: 'DESC',
+          id: 'DESC',
         },
       });
+      const followingIds =
+      await this.getFollowingIds(
+        currentUserId,
+        follows.map((follow) => follow.following.id),
+      );
 
     return {
       message: 'Following list fetched successfully',
       data: follows.map((follow) => ({
         followedAt: follow.createdAt,
         user: follow.following,
+        isFollowing: followingIds.has(
+          follow.following.id,
+        ),
+        isOwner:
+          currentUserId === follow.following.id,
       })),
       pagination: {
         total,
@@ -377,8 +447,147 @@ export class FollowsService {
     };
   }
 
+  async getFollowStatus(
+    currentUserId: string,
+    targetUserId: string,
+  ) {
+    const user = await this.userRepository.findOneBy({
+      id: targetUserId,
+      status: UserStatus.ACTIVE,
+    });
+
+    if (!user) {
+      throw new NotFoundException('User not found');
+    }
+
+    const follow =
+      await this.followRepository.findOneBy({
+        followerId: currentUserId,
+        followingId: targetUserId,
+      });
+
+    return {
+      message: 'Follow status fetched successfully',
+      data: {
+        userId: targetUserId,
+        isFollowing: !!follow,
+        isOwner: currentUserId === targetUserId,
+      },
+    };
+  }
+
+  async searchPeople(
+    currentUserId: string,
+    dto: SearchPeopleDto,
+  ) {
+    const {
+      search,
+      page = 1,
+      limit = 10,
+    } = dto;
+
+    const query = this.userRepository
+      .createQueryBuilder('u')
+
+      .leftJoinAndSelect('u.profile', 'profile')
+
+      .select([
+        'u.id',
+        'u.firstName',
+        'u.lastName',
+        'profile.userId',
+        'profile.avatarUrl',
+        'profile.bio',
+      ])
+
+      .where('u.status = :status', {
+        status: UserStatus.ACTIVE,
+      })
+
+      .andWhere('u.id != :currentUserId', {
+        currentUserId,
+      });
+
+    const searchTerm = search?.trim();
+
+    if (searchTerm) {
+      query.andWhere(
+        `CONCAT(
+          u.firstName,
+          ' ',
+          u.lastName
+        ) ILIKE :search`,
+        {
+          search: `%${searchTerm}%`,
+        },
+      );
+    }
+
+    const [users, total] = await query
+      .orderBy('u.firstName', 'ASC')
+      .addOrderBy('u.lastName', 'ASC')
+      .addOrderBy('u.id', 'ASC')
+      .skip((page - 1) * limit)
+      .take(limit)
+      .getManyAndCount();
+
+    const followingIds =
+      await this.getFollowingIds(
+        currentUserId,
+        users.map((user) => user.id),
+      );
+
+    const data = users.map((user) => ({
+      id: user.id,
+      firstName: user.firstName,
+      lastName: user.lastName,
+
+      avatarUrl:
+        user.profile?.avatarUrl ?? null,
+
+      bio:
+        user.profile?.bio ?? null,
+
+      isFollowing:
+        followingIds.has(user.id),
+    }));
+
+    return {
+      message: 'People fetched successfully',
+      data,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit),
+      },
+    };
+  }
 
 
-  
+
+  private async getFollowingIds(
+    currentUserId: string,
+    userIds: string[],
+  ) {
+    if (userIds.length === 0) {
+      return new Set<string>();
+    }
+
+    const follows =
+      await this.followRepository.find({
+        where: {
+          followerId: currentUserId,
+          followingId: In(userIds),
+        },
+        select: {
+          followingId: true,
+        },
+      });
+
+    return new Set(
+      follows.map((follow) => follow.followingId),
+    );
+  }
 
 }

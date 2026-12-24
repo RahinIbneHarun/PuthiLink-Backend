@@ -40,12 +40,14 @@ export class CommentsController {
   // GET /comments
   @Get()
   getAllComments(
-    @Query('postId') postId?: string,
+    @Query('postId', new ParseUUIDPipe()) postId: string,
+    @Req() req: any,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
   ) {
     return this.commentsService.getAllComments(
       postId,
+      req.user.id,
       Number(page) || 1,
       Number(limit) || 10,
     );
@@ -86,4 +88,22 @@ export class CommentsController {
       req.user.role,
     );
   }
+
+
+  @Get(':id/replies')
+  getReplies(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Req() req: any,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    return this.commentsService.getReplies(
+      id,
+      req.user.id,
+      Number(page) || 1,
+      Number(limit) || 10,
+    );
+  }
+
+
 }

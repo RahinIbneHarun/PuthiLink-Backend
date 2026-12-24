@@ -24,7 +24,14 @@ export class PostMedia {
   mediaType: string;
 
   @Column({ type: 'text' })
-  fileUrl: string;
+  fileUrl: string;//fileUrl is used by the frontend to display an image.
+
+  @Column({
+    type: 'text',
+    nullable: true,
+    unique: true,
+  })
+  blobName: string | null;//blobName is used by the backend to locate, retrieve or delete the image in Azure.
 
   @Column({ type: 'varchar', length: 255 })
   fileName: string;

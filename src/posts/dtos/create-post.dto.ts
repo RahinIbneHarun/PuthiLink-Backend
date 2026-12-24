@@ -37,10 +37,6 @@ export class CreatePostDto {
 
   @IsOptional()
   @IsString()
-  thumbnailUrl?: string;
-
-  @IsOptional()
-  @IsString()
   @MaxLength(20)
   visibility?: string;
 }

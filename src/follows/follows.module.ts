@@ -5,9 +5,10 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { Follow } from './entities/follow.entity';
 import { User } from 'src/users/entities/user.entity';
 import { ActivityLogsModule } from 'src/activity-logs/activity-logs.module';
+import { NotificationsModule } from 'src/notifications/notifications.module';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Follow, User]), ActivityLogsModule],
+  imports: [TypeOrmModule.forFeature([Follow, User]), ActivityLogsModule, NotificationsModule],
   controllers: [FollowsController],
   providers: [FollowsService],
 })

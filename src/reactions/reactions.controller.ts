@@ -10,6 +10,7 @@ import {
   Query,
   Req,
   UseGuards,
+  Put,
 } from '@nestjs/common';
 
 import { ReactionsService } from './reactions.service';
@@ -17,6 +18,7 @@ import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
 
 import { CreateReactionDto } from './dtos/create-reaction.dto';
 import { UpdateReactionDto } from './dtos/update-reaction.dto';
+import { SetReactionDto } from './dtos/set-reaction.dto';
 
 @Controller('reactions')
 @UseGuards(JwtAuthGuard)
@@ -40,7 +42,9 @@ export class ReactionsController {
   // GET /reactions
   @Get()
   getAllReactions(
-    @Query('postId') postId?: string,
+    @Query('postId', new ParseUUIDPipe())
+    postId: string,
+
     @Query('page') page?: string,
     @Query('limit') limit?: string,
   ) {
@@ -84,6 +88,30 @@ export class ReactionsController {
       id,
       req.user.id,
       req.user.role,
+    );
+  }
+
+  @Put('post/:postId')
+  setReaction(
+    @Param('postId', new ParseUUIDPipe()) postId: string,
+    @Req() req: any,
+    @Body() dto: SetReactionDto,
+  ) {
+    return this.reactionsService.setReaction(
+      postId,
+      req.user.id,
+      dto,
+    );
+  }
+
+  @Delete('post/:postId')
+  removeMyReaction(
+    @Param('postId', new ParseUUIDPipe()) postId: string,
+    @Req() req: any,
+  ) {
+    return this.reactionsService.removeMyReaction(
+      postId,
+      req.user.id,
     );
   }
 }

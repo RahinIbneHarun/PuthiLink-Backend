@@ -35,25 +35,30 @@ export class LearningRequestService {
     userId: string,
     createDto: CreateLearningRequestDto,
   ) {
-    const learningRequest = this.learningRequestRepository.create({
-      ...createDto,
-      userId,
-    });
+    const learningRequest =
+      this.learningRequestRepository.create({
+        ...createDto,
+        userId,
+      });
 
+    const savedRequest =
+      await this.learningRequestRepository.save(
+        learningRequest,
+      );
 
     await this.activityLogsService.createSafely({
       userId,
       action: 'LEARNING_REQUEST_CREATED',
       entityType: 'LearningRequest',
-      entityId: learningRequest.id,
+      entityId: savedRequest.id,
       details: {
-        chapter: learningRequest.chapter,
-        lesson: learningRequest.lesson,
-        topic: learningRequest.topic,
+        chapter: savedRequest.chapter,
+        lesson: savedRequest.lesson,
+        topic: savedRequest.topic,
       },
     });
 
-    return this.learningRequestRepository.save(learningRequest);
+    return savedRequest;
   }
 
   // Get all requests (Super Admin)
@@ -119,33 +124,54 @@ export class LearningRequestService {
   }
 
   // Get one request by ID
-  async getById(id: string, currentUserId: string, currentUserRole: UserRole) {
-    const request = await this.learningRequestRepository.findOne({
-      where: { id },
-      relations: { user: true },
-      select: {
-        id: true,
-        chapter: true,
-        lesson: true,
-        topic: true,
-        description: true,
-        status: true,
-        createdAt: true,
-        updatedAt: true,
-        user: {
-          id: true,
-          firstName: true,
-          lastName: true,
-          role: true,
+  async getById(
+    id: string,
+    currentUserId: string,
+    currentUserRole: UserRole,
+  ) {
+    const request =
+      await this.learningRequestRepository.findOne({
+        where: { id },
+        relations: {
+          user: true,
         },
-      },
-    });
+        select: {
+          id: true,
+          userId: true,
+          chapter: true,
+          lesson: true,
+          topic: true,
+          description: true,
+          status: true,
+          isPublic: true,
+          createdAt: true,
+          updatedAt: true,
+          user: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            role: true,
+            status: true,
+          },
+        },
+      });
 
     if (!request) {
-      throw new NotFoundException('Learning request not found');
+      throw new NotFoundException(
+        'Learning request not found',
+      );
     }
 
-    this.checkAccess(request.userId, currentUserId, currentUserRole);
+    if (
+      !request.isPublic ||
+      request.user.status !== UserStatus.ACTIVE
+    ) {
+      this.checkAccess(
+        request.userId,
+        currentUserId,
+        currentUserRole,
+      );
+    }
 
     return request;
   }

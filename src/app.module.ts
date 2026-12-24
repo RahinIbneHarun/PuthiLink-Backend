@@ -16,6 +16,10 @@ import { AdvertisementsModule } from './advertisements/advertisements.module';
 import { PaymentsModule } from './payments/payments.module';
 import { ActivityLogsModule } from './activity-logs/activity-logs.module';
 import { AuthModule } from './auth/auth.module';
+import { FeedModule } from './feed/feed.module';
+import { StorageModule } from './storage/storage.module';
+import { SearchModule } from './search/search.module';
+import { NotificationsModule } from './notifications/notifications.module';
 
 @Module({
   imports: [
@@ -50,6 +54,10 @@ import { AuthModule } from './auth/auth.module';
     PaymentsModule,
     ActivityLogsModule,
     AuthModule,
+    FeedModule,
+    StorageModule,
+    SearchModule,
+    NotificationsModule,
   ],
   controllers: [AppController],
   providers: [AppService],

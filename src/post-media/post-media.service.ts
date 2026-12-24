@@ -2,6 +2,7 @@ import {
   Injectable,
   NotFoundException,
   ForbiddenException,
+  Logger,
 } from '@nestjs/common';
 
 import { InjectRepository } from '@nestjs/typeorm';
@@ -13,10 +14,13 @@ import { CreatePostMediaDto } from './dtos/create-post-media.dto';
 import { UserRole } from '../users/enums/user-role.enum';
 import { UpdatePostMediaDto } from './dtos/update-post-media.dto';
 import { ActivityLogsService } from 'src/activity-logs/activity-logs.service';
+import { UserStatus } from 'src/users/enums/user-status.enum';
+import { StorageService } from 'src/storage/storage.service';
 
 @Injectable()
 export class PostMediaService 
 {
+    private readonly logger = new Logger(PostMediaService.name);
     constructor(
     @InjectRepository(PostMedia)
     private readonly postMediaRepository: Repository<PostMedia>,
@@ -25,6 +29,7 @@ export class PostMediaService
     private readonly postRepository: Repository<Post>,
 
     private readonly activityLogsService: ActivityLogsService,
+    private readonly storageService: StorageService,
     ) {}
 
 
@@ -94,7 +99,7 @@ export class PostMediaService
             },
         });
 
-        if (!media) {
+        if (!media || !media.post || media.post.deletedAt) {
             throw new NotFoundException('Post media not found');
         }
 
@@ -108,6 +113,51 @@ export class PostMediaService
         }
 
         return media;
+    }
+
+
+    private async findPostWithReadAccess(
+    postId: string,
+    userId: string,
+    userRole: UserRole,
+    ) {
+    const post = await this.postRepository.findOne({
+        where: { id: postId },
+
+        relations: {
+        user: true,
+        },
+
+        select: {
+        id: true,
+        userId: true,
+        visibility: true,
+
+        user: {
+            id: true,
+            status: true,
+        },
+        },
+    });
+
+    if (!post) {
+        throw new NotFoundException('Post not found');
+    }
+
+    const isOwner = post.userId === userId;
+
+    const isSuperAdmin =
+        userRole === UserRole.SUPER_ADMIN;
+
+    const isPublic =
+        post.visibility === 'public' &&
+        post.user?.status === UserStatus.ACTIVE;
+
+    if (!isOwner && !isSuperAdmin && !isPublic) {
+        throw new NotFoundException('Post not found');
+    }
+
+    return post;
     }
 
 
@@ -151,20 +201,28 @@ export class PostMediaService
 
 
     async getPostMediaById(
-        id: string,
-        userId: string,
-        userRole: UserRole,
-        ) {
-        const media = await this.findMediaWithAccess(
-            id,
-            userId,
-            userRole,
-        );
+    id: string,
+    userId: string,
+    userRole: UserRole,
+    ) {
+    const media = await this.postMediaRepository.findOne({
+        where: { id },
+    });
 
-        return {
-            message: 'Post media fetched successfully',
-            data: media,
-        };
+    if (!media) {
+        throw new NotFoundException('Post media not found');
+    }
+
+    await this.findPostWithReadAccess(
+        media.postId,
+        userId,
+        userRole,
+    );
+
+    return {
+        message: 'Post media fetched successfully',
+        data: media,
+    };
     }
 
 
@@ -174,65 +232,131 @@ export class PostMediaService
     userRole: UserRole,
     dto: UpdatePostMediaDto,
     ) {
-        const media = await this.findMediaWithAccess(
-            id,
-            userId,
-            userRole,
-        );
+    const media = await this.findMediaWithAccess(
+        id,
+        userId,
+        userRole,
+    );
 
-        Object.assign(media, dto);
+    if (dto.sortOrder !== undefined) {
+        media.sortOrder = dto.sortOrder;
+    }
 
-        const updatedMedia = await this.postMediaRepository.save(media);
+    const updatedMedia =
+        await this.postMediaRepository.save(media);
 
+    await this.activityLogsService.createSafely({
+        userId,
+        action: 'POST_MEDIA_UPDATED',
+        entityType: 'PostMedia',
+        entityId: id,
+        details: {
+        sortOrder: dto.sortOrder,
+        },
+    });
 
-        await this.activityLogsService.createSafely({
-            userId: userId,
-            action: 'POST_MEDIA_UPDATED',
-            entityType: 'PostMedia',
-            entityId: media.id,
-            details: {
-                fileName: media.fileName,
-            },
-        });
-
-
-        return {
-            message: 'Post media updated successfully',
-            data: updatedMedia,
-        };
+    return {
+        message: 'Post media updated successfully',
+        data: updatedMedia,
+    };
     }
 
 
     async deletePostMedia(
-        id: string,
-        userId: string,
-        userRole: UserRole,
+    id: string,
+    userId: string,
+    userRole: UserRole,
     ) {
-        const media = await this.findMediaWithAccess(
-            id,
-            userId,
-            userRole,
+    const media = await this.findMediaWithAccess(
+        id,
+        userId,
+        userRole,
+    );
+
+    const {
+        blobName,
+        postId,
+        fileName,
+    } = media;
+
+    // Remove database record first
+    await this.postMediaRepository.remove(media);
+
+    // Remove the actual Azure image
+    if (blobName) {
+        try {
+        await this.storageService.deleteImage(blobName);
+        } catch {
+        this.logger.warn(
+            `Azure image cleanup failed for media ${id}`,
         );
+        }
+    }
 
-        await this.postMediaRepository.remove(media);
-
-
-        
-        await this.activityLogsService.createSafely({
-        userId: userId,
+    await this.activityLogsService.createSafely({
+        userId,
         action: 'POST_MEDIA_DELETED',
         entityType: 'PostMedia',
-        entityId: media.id,
+        entityId: id,
         details: {
-            postId: media.postId,
-            fileName: media.fileName,
+        postId,
+        fileName,
         },
-        });
+    });
 
-
-
-        return {
-            message: 'Post media deleted successfully',
-        };
+    return {
+        message: 'Post media deleted successfully',
+    };
     }
+
+
+    async getMediaByPostId(
+    postId: string,
+    userId: string,
+    userRole: UserRole,
+    ) {
+    await this.findPostWithReadAccess(
+        postId,
+        userId,
+        userRole,
+    );
+
+    const media = await this.postMediaRepository.find({
+        where: { postId },
+
+        order: {
+        sortOrder: 'ASC',
+        id: 'ASC',
+        },
+    });
+
+    return {
+        message: 'Post media fetched successfully',
+        data: media,
+    };
+    }
+
+
+    async getImageFile(
+    id: string,
+    userId: string,
+    userRole: UserRole,
+    ) {
+    const { data: media } = await this.getPostMediaById(
+        id,
+        userId,
+        userRole,
+    );
+
+    if (!media.blobName) {
+        throw new NotFoundException(
+        'Managed image file not found',
+        );
+    }
+
+    return this.storageService.downloadImage(
+        media.blobName,
+    );
+    }    
+
 }

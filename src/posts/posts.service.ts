@@ -1,4 +1,4 @@
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Injectable, NotFoundException, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Post } from './entities/post.entity';
 import { Repository } from 'typeorm';
@@ -6,40 +6,144 @@ import { CreatePostDto } from './dtos/create-post.dto';
 import { UserRole } from 'src/users/enums/user-role.enum';
 import { UpdatePostDto } from './dtos/update-post.dto';
 import { ActivityLogsService } from 'src/activity-logs/activity-logs.service';
+import { StorageService } from 'src/storage/storage.service';
+import { randomUUID } from 'node:crypto';
+import { PostMedia } from 'src/post-media/entities/post-media.entity';
 
 @Injectable()
 export class PostsService 
 {
+    private readonly logger = new Logger(PostsService.name);
+    
     constructor(
         @InjectRepository(Post) 
         private readonly postRepository: Repository<Post>,
-
         private readonly activityLogsService: ActivityLogsService,
+        private readonly storageService: StorageService,
     ) {}
 
 
-    async createPost(userId: string, dto: CreatePostDto) {
-        const post = this.postRepository.create({
-            ...dto,
-            userId,
+    async createPost(userId: string, dto: CreatePostDto, files: Express.Multer.File[] = [],) 
+    {
+    const postId = randomUUID();
+    const uploadedBlobNames: string[] = [];
+    const mediaRecords: Partial<PostMedia>[] = [];
+    let savedPost: Post & { media: PostMedia[] };
+
+    try {
+        // Step 1: Upload images to Azure
+        for (const [index, file] of files.entries()) {
+        const mediaId = randomUUID();
+
+        const blobName = `posts/${postId}/${mediaId}.webp`;
+
+        uploadedBlobNames.push(blobName);
+
+        const uploadedImage = await this.storageService.uploadImage(blobName, file,);
+
+        mediaRecords.push({
+            id: mediaId,
+            postId,
+            blobName: uploadedImage.blobName,
+            mediaType: uploadedImage.mediaType,
+            fileUrl: `/api/post-media/${mediaId}/file`,
+            fileName: uploadedImage.fileName,
+            sortOrder: index,
         });
+        }
 
-        const savedPost = await this.postRepository.save(post);
+        // Step 2: Save post and media using a transaction
+        savedPost =
+        await this.postRepository.manager.transaction(
+            async (manager) => {
 
-        await this.activityLogsService.create({
-            userId,
-            action: 'POST_CREATED',
-            entityType: 'Post',
-            entityId: savedPost.id,
-            details: {
-            title: savedPost.title,
+            const postRepo = manager.getRepository(Post);
+            const mediaRepo = manager.getRepository(PostMedia);
+
+            const post = postRepo.create({
+                ...dto,
+                id: postId,
+                userId,
+                thumbnailUrl: null,
+            });
+
+            const createdPost = await postRepo.save(post);
+            const media = mediaRepo.create(mediaRecords);
+
+            const createdMedia = media.length
+                ? await mediaRepo.save(media)
+                : [];
+
+            return {
+                ...createdPost,
+                media: createdMedia,
+            };
             },
+        );
+
+    } catch (error) {
+
+        // Verify that the post was not committed
+        // before deleting its uploaded files.
+        try {
+        const existingPost = await this.postRepository.findOne({
+            where: { id: postId },
+            withDeleted: true,
         });
 
-        return {
-            message: 'Post created successfully',
-            data: savedPost,
-        };
+        if (!existingPost) {
+            const results = await Promise.allSettled(
+            uploadedBlobNames.map((blobName) =>
+                this.storageService.deleteImage(blobName),
+            ),
+            );
+
+            if (results.some((r) => r.status === 'rejected')) {
+            this.logger.warn(
+                `Some image cleanup failed for post ${postId}`,
+            );
+            }
+        }
+
+        } catch {
+        this.logger.warn(
+            `Could not verify cleanup for post ${postId}`,
+        );
+        }
+
+        throw error;
+    }
+
+    // Step 3: Record activity after successful transaction
+    await this.activityLogsService.createSafely({
+        userId,
+        action: 'POST_CREATED',
+        entityType: 'Post',
+        entityId: savedPost.id,
+        details: {
+        title: savedPost.title,
+        mediaCount: savedPost.media.length,
+        },
+    });
+
+    for (const media of savedPost.media) {
+        await this.activityLogsService.createSafely({
+        userId,
+        action: 'POST_MEDIA_ADDED',
+        entityType: 'PostMedia',
+        entityId: media.id,
+        details: {
+            postId,
+            fileName: media.fileName,
+            mediaType: media.mediaType,
+        },
+        });
+    }
+
+    return {
+        message: 'Post created successfully',
+        data: savedPost,
+    };
     }
 
     async getAllPosts(page = 1, limit = 10) {

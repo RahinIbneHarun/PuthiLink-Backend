@@ -39,6 +39,9 @@ export class LearningRequest {
   })
   status: LearningRequestStatus;
 
+  @Column({ type: 'boolean', default: false })
+  isPublic: boolean;
+
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;
 
