@@ -23,7 +23,7 @@ export class AuthController {
     const result = await this.authService.login(loginDto);
     res.cookie('access_token', result.access_token, {
       httpOnly: true,
-      secure: false,
+      secure: true,
       sameSite: 'none',
       maxAge: 60 * 60 * 1000,
       path: '/',
@@ -39,7 +39,7 @@ export class AuthController {
   logout(@Res({ passthrough: true }) res: Response) {
     res.clearCookie('access_token', {
       httpOnly: true,
-      secure: false,//process.env.NODE_ENV === 'production',
+      secure: true,//process.env.NODE_ENV === 'production',
       sameSite: 'none',
     });
 
