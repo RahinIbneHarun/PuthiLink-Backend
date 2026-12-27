@@ -25,15 +25,16 @@ export class FollowsController {
     private readonly followsService: FollowsService,
   ) {}
 
-  // POST /follows/:userId
-  @Post(':userId')
-  followUser(
-    @Param('userId', new ParseUUIDPipe()) userId: string,
+  
+
+  @Get('people')
+  searchPeople(
     @Req() req: any,
+    @Query() dto: SearchPeopleDto,
   ) {
-    return this.followsService.followUser(
+    return this.followsService.searchPeople(
       req.user.id,
-      userId,
+      dto,
     );
   }
 
@@ -47,6 +48,18 @@ export class FollowsController {
     return this.followsService.getAllFollows(
       Number(page) || 1,
       Number(limit) || 10,
+    );
+  }
+
+  // POST /follows/:userId
+  @Post(':userId')
+  followUser(
+    @Param('userId', new ParseUUIDPipe()) userId: string,
+    @Req() req: any,
+  ) {
+    return this.followsService.followUser(
+      req.user.id,
+      userId,
     );
   }
 
@@ -88,14 +101,5 @@ export class FollowsController {
       );
   }
 
-  @Get('people')
-  searchPeople(
-    @Req() req: any,
-    @Query() dto: SearchPeopleDto,
-  ) {
-    return this.followsService.searchPeople(
-      req.user.id,
-      dto,
-    );
-  }
+  
 }
