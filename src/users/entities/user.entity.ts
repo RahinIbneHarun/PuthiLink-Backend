@@ -60,6 +60,18 @@ export class User {
   })
   emailVerifiedAt: Date | null;
 
+  @Column({ type: 'varchar', length: 64, nullable: true, select: false })
+  emailVerificationTokenHash: string | null;
+
+  @Column({ type: 'timestamptz', nullable: true, select: false })
+  emailVerificationExpiresAt: Date | null;
+
+  @Column({ type: 'varchar', length: 64, nullable: true, select: false })
+  passwordResetTokenHash: string | null;
+
+  @Column({ type: 'timestamptz', nullable: true, select: false })
+  passwordResetExpiresAt: Date | null;
+
   @CreateDateColumn({
     type: 'timestamptz',
   })

@@ -4,6 +4,7 @@ import { RegisterDto } from './dtos/register.dto';
 import { LoginDto } from './dtos/login.dto';
 import type { Response } from 'express';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
+import { EmailTokenDto, ForgotPasswordDto, ResetPasswordDto } from './dtos/email-token.dto';
 
 @Controller('auth')
 export class AuthController {
@@ -47,6 +48,21 @@ export class AuthController {
       message: 'Logout successful',
       status: true,
     };
+  }
+
+  @Post('verify-email')
+  verifyEmail(@Body() dto: EmailTokenDto) {
+    return this.authService.verifyEmail(dto);
+  }
+
+  @Post('forgot-password')
+  forgotPassword(@Body() dto: ForgotPasswordDto) {
+    return this.authService.requestPasswordReset(dto.email);
+  }
+
+  @Post('reset-password')
+  resetPassword(@Body() dto: ResetPasswordDto) {
+    return this.authService.resetPassword(dto);
   }
 
   @Get('me')

@@ -53,6 +53,26 @@ export class UsersService {
         }
     }
 
+    async save(user: User) {
+        return this.userRepository.save(user);
+    }
+
+    async getByEmailVerificationTokenHash(tokenHash: string) {
+        return this.userRepository.createQueryBuilder('user')
+            .addSelect('user.emailVerificationTokenHash')
+            .addSelect('user.emailVerificationExpiresAt')
+            .where('user.emailVerificationTokenHash = :tokenHash', { tokenHash })
+            .getOne();
+    }
+
+    async getByPasswordResetTokenHash(tokenHash: string) {
+        return this.userRepository.createQueryBuilder('user')
+            .addSelect('user.passwordResetTokenHash')
+            .addSelect('user.passwordResetExpiresAt')
+            .where('user.passwordResetTokenHash = :tokenHash', { tokenHash })
+            .getOne();
+    }
+
     async getMe(id: string) {
     const user = await this.userRepository.findOne({
         where: { id },

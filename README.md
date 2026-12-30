@@ -44,6 +44,30 @@ $ npm run start:dev
 $ npm run start:prod
 ```
 
+## Email setup
+
+The backend uses Nodemailer with an SMTP provider. Add these settings to the backend `.env` file (keep real credentials out of source control):
+
+```env
+SMTP_HOST=smtp.example.com
+SMTP_PORT=587
+SMTP_SECURE=false
+SMTP_USER=your-smtp-username
+SMTP_PASSWORD=your-smtp-password
+MAIL_FROM="PuthiLink <no-reply@example.com>"
+FRONTEND_URL=http://localhost:3000
+```
+
+`SMTP_SECURE` should be `true` for implicit TLS, commonly on port 465. Registration sends welcome and email verification messages. Verification and password reset links use `FRONTEND_URL` and expire after 24 hours and 1 hour, respectively. If SMTP settings are absent, registration still works and reports that mail was not sent; password reset requests return the same neutral response either way.
+
+Auth email endpoints:
+
+- `POST /auth/verify-email` with `{ "token": "..." }`
+- `POST /auth/forgot-password` with `{ "email": "..." }`
+- `POST /auth/reset-password` with `{ "token": "...", "password": "at-least-8-characters" }`
+
+The frontend needs pages that read `token` from the verification/reset link and call the corresponding endpoint. Registration mail is triggered by the existing registration request. Order/payment and support emails should be connected when those backend flows are implemented.
+
 ## Run tests
 
 ```bash
