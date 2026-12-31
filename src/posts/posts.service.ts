@@ -1,4 +1,4 @@
-import { ForbiddenException, Injectable, NotFoundException, Logger } from '@nestjs/common';
+import { ForbiddenException, Injectable, NotFoundException, Logger, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Post } from './entities/post.entity';
 import { Repository } from 'typeorm';
@@ -9,6 +9,7 @@ import { ActivityLogsService } from 'src/activity-logs/activity-logs.service';
 import { StorageService } from 'src/storage/storage.service';
 import { randomUUID } from 'node:crypto';
 import { PostMedia } from 'src/post-media/entities/post-media.entity';
+import { SavedPost } from './entities/saved-post.entity';
 
 @Injectable()
 export class PostsService 
@@ -20,6 +21,9 @@ export class PostsService
         private readonly postRepository: Repository<Post>,
         private readonly activityLogsService: ActivityLogsService,
         private readonly storageService: StorageService,
+
+        @InjectRepository(SavedPost)
+        private readonly savedPostRepository: Repository<SavedPost>,
     ) {}
 
 
@@ -269,6 +273,89 @@ export class PostsService
 
         return {
             message: 'Post deleted successfully',
+        };
+    }
+
+    async savePost(userId: string, postId: string) {
+        const post = await this.postRepository.findOne({
+            where: { id: postId },
+        });
+
+        if (!post) {
+            throw new NotFoundException('Post not found');
+        }
+
+        await this.savedPostRepository
+            .createQueryBuilder()
+            .insert()
+            .into(SavedPost)
+            .values({
+            userId,
+            postId,
+            })
+            .orIgnore()
+            .execute();
+
+        return {
+            message: 'Post saved successfully',
+            data: {
+            postId,
+            isSaved: true,
+            },
+        };
+    }
+
+    async unsavePost(userId: string, postId: string) 
+    {
+        await this.savedPostRepository.delete({
+            userId,
+            postId,
+        });
+
+        return {
+            message: 'Post removed from saved',
+            data: {
+            postId,
+            isSaved: false,
+            },
+        };
+    }
+
+    async getSavedPosts(
+    userId: string,
+    page: number = 1,
+    limit: number = 15,
+    ) 
+    {
+        if (page < 1 || limit < 1 || limit > 100) {
+            throw new BadRequestException(
+            'Invalid pagination parameters',
+            );
+        }
+
+        const [savedPosts, total] =
+            await this.savedPostRepository.findAndCount({
+            where: { userId },
+            order: {
+                savedAt: 'DESC',
+                postId: 'ASC',
+            },
+            skip: (page - 1) * limit,
+            take: limit,
+            });
+
+        return {
+            message: 'Saved posts fetched successfully',
+            data: savedPosts.map((item) => ({
+            postId: item.postId,
+            savedAt: item.savedAt,
+            })),
+            pagination: {
+            page,
+            limit,
+            total,
+            totalPages: Math.ceil(total / limit),
+            },
         };
     }
 }

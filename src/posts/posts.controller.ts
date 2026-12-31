@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query, Req, UploadedFiles, UseGuards, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, DefaultValuePipe, Delete, Get, Param, ParseIntPipe, ParseUUIDPipe, Patch, Post, Query, Req, UploadedFiles, UseGuards, UseInterceptors } from '@nestjs/common';
 import { PostsService } from './posts.service';
 import { CreatePostDto } from './dtos/create-post.dto';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
@@ -49,6 +49,21 @@ export class PostsController {
     );
   }
 
+@Get('saved')
+getSavedPosts(
+  @Req() req: any,
+  @Query('page', new DefaultValuePipe(1), ParseIntPipe)
+  page: number,
+  @Query('limit', new DefaultValuePipe(15), ParseIntPipe)
+  limit: number,
+) {
+  return this.postsService.getSavedPosts(
+    req.user.id,
+    page,
+    limit,
+  );
+}
+
   // GET /posts/:id
 @Get(':id')
 getPostById(
@@ -85,5 +100,28 @@ deletePost(
   );
 }
 
+
+
+@Post(':id/save')
+savePost(
+  @Req() req: any,
+  @Param('id', new ParseUUIDPipe()) id: string,
+) {
+  return this.postsService.savePost(
+    req.user.id,
+    id,
+  );
+}
+
+@Delete(':id/save')
+unsavePost(
+  @Req() req: any,
+  @Param('id', new ParseUUIDPipe()) id: string,
+) {
+  return this.postsService.unsavePost(
+    req.user.id,
+    id,
+  );
+}
 
 }
